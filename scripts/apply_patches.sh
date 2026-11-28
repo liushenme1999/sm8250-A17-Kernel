@@ -44,6 +44,16 @@ want = {
     'CONFIG_BPF_LSM': 'y',
     'CONFIG_SECCOMP': 'y',
     'CONFIG_PSI': 'y',
+    # --- 可观测性：让 panic 日志能上屏 / 可读 ---
+    'CONFIG_VT': 'y',
+    'CONFIG_VT_CONSOLE': 'y',
+    'CONFIG_FRAMEBUFFER_CONSOLE': 'y',
+    'CONFIG_FB': 'y',
+    'CONFIG_DRM_FBDEV_EMULATION': 'y',
+    'CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER': 'y',
+    'CONFIG_PSTORE': 'y',
+    'CONFIG_PSTORE_CONSOLE': 'y',
+    'CONFIG_PSTORE_RAM': 'y',
     # GNSS / modem transport + Airoha GPS chip power
     'CONFIG_AIROHA_GPS': 'y',
     'CONFIG_QRTR': 'y',
@@ -1520,3 +1530,9 @@ else
 fi
 
 echo "[patch] done"
+
+# ---- 让 /sys/fs/pstore/* 可被任意用户读取（默认 0400）----
+if [ -f fs/pstore/inode.c ]; then
+    sed -i 's/S_IFREG | S_IRUSR;/S_IFREG | S_IRUSR | S_IRGRP | S_IROTH;/' fs/pstore/inode.c || true
+    grep -n 'S_IFREG | S_IRUSR' fs/pstore/inode.c | head -3 || true
+fi
