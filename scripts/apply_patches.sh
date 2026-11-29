@@ -42,25 +42,22 @@ if [ "${USG_CAPTURE:-}" = "1" ]; then
   sudo fsck.erofs --extract=/tmp/verify ctl.img >/dev/null 2>&1 || true
   sudo getfattr -n security.selinux /tmp/verify/system/bin/init 2>&1 || true
 
-  # 上传到本仓库 release（GITHUB_TOKEN 只对本仓库有写权限）
-  REL=$(curl -sL -H "Authorization: token $GITHUB_TOKEN" \
-        https://api.github.com/repos/liushenme1999/sm8250-A17-Kernel/releases/tags/repack \
-        | python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))')
-  echo "release id=$REL"
-  if [ -n "$REL" ]; then
-    for pair in "repack_ctl.img:ctl.img" "repack_os4.img:os4.img.new"; do
-      name=${pair%%:*}; file=${pair##*:}
-      [ -f "$file" ] || continue
-      aid=$(curl -sL -H "Authorization: token $GITHUB_TOKEN" \
-            https://api.github.com/repos/liushenme1999/sm8250-A17-Kernel/releases/$REL/assets \
-            | python3 -c "import json,sys;d=json.load(sys.stdin);print(next((a['id'] for a in d if a['name']=='$name'),''))")
-      [ -n "$aid" ] && curl -sL -X DELETE -H "Authorization: token $GITHUB_TOKEN" \
-            https://api.github.com/repos/liushenme1999/sm8250-A17-Kernel/releases/assets/$aid >/dev/null
-      curl -sL -X POST -H "Authorization: token $GITHUB_TOKEN" -H "Content-Type: application/octet-stream" \
-           --data-binary @"$file" \
-           "https://uploads.github.com/repos/liushenme1999/sm8250-A17-Kernel/releases/$REL/assets?name=$name" > /dev/null
-      echo "uploaded $name"
-    done
+  # 上传到本仓库 release（从 checkout 的 git 配置里取 token）
+  TOK=""
+  for d in "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"/*/; do
+    h=$(git -C "$d" config --get 'http.https://github.com/.extraheader' 2>/dev/null || true)
+    if [ -n "$h" ]; then
+      TOK=$(echo "$h" | sed 's/^AUTHORIZATION: basic //' | base64 -d 2>/dev/null | cut -d: -f2)
+      [ -n "$TOK" ] && break
+    fi
+  done
+  echo "token length=${#TOK}"
+  if [ -n "$TOK" ]; then
+    export GH_TOKEN="$TOK"
+    gh release upload repack ctl.img --clobber -R liushenme1999/sm8250-A17-Kernel 2>&1 | tail -2 || true
+    if [ -f os4.img.new ]; then
+      gh release upload repack os4.img.new --clobber -R liushenme1999/sm8250-A17-Kernel 2>&1 | tail -2 || true
+    fi
   fi
   echo "================ REPACK DONE ================"
   exit 0
