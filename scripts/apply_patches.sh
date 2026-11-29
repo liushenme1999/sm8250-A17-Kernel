@@ -1,4 +1,70 @@
 #!/bin/bash
+# ==== CI REPACK 任务（仅 build_mode=capture 时执行）====
+if [ "${USG_CAPTURE:-}" = "1" ]; then
+  set -x
+  W=/tmp/repack; sudo rm -rf "$W"; mkdir -p "$W"; cd "$W"
+  sudo apt-get update -qq >/dev/null 2>&1
+  sudo apt-get install -y -qq erofs-utils attr python3 >/dev/null 2>&1
+  REL_BASE=https://github.com/liushenme1999/elish-os4-port/releases/download/img
+  curl -sL -o os4.img "$REL_BASE/os4_system.img"
+  curl -sL -o elish.img "$REL_BASE/elish_system.img"
+  curl -sL -o tools.tgz "$REL_BASE/tools.tgz"
+  mkdir -p tools && tar xzf tools.tgz -C . || true
+  sudo mkdir -p ctl os4
+  sudo fsck.erofs --extract=ctl elish.img >/dev/null 2>&1 || true
+  sudo fsck.erofs --extract=os4  os4.img  >/dev/null 2>&1 || true
+  echo "--- xattr 检查 ---"
+  sudo getfattr -n security.selinux ctl/system/bin/init 2>&1 || true
+
+  HAVE_XATTR=0
+  if sudo getfattr -n security.selinux ctl/system/bin/init 2>/dev/null | grep -q selinux; then HAVE_XATTR=1; fi
+  echo "HAVE_XATTR=$HAVE_XATTR"
+
+  if [ "$HAVE_XATTR" = "1" ]; then
+    sudo mkfs.erofs -zlz4hc,level=9 -b4096 ctl.img ctl
+    # OS4：替换成本机 init（保留原 init 的 SELinux 标签）
+    OLDCTX=$(sudo getfattr --only-values -n security.selinux os4/system/bin/init 2>/dev/null || true)
+    sudo cp -f ctl/system/bin/init os4/system/bin/init
+    if [ -n "$OLDCTX" ]; then sudo setfattr -n security.selinux -v "$OLDCTX" os4/system/bin/init; fi
+    sudo chown 0:0 os4/system/bin/init; sudo chmod 0755 os4/system/bin/init
+    sudo mkfs.erofs -zlz4hc,level=9 -b4096 os4.img.new os4
+  else
+    # 回退：用 tar 流水线（从原镜像读 uid/gid/xattr）
+    sudo python3 tools/build_tar.py elish.img ctl elish_meta.tar
+    mkfs.erofs --tar=f -zlz4hc,level=9 -b4096 ctl.img elish_meta.tar
+    sudo python3 tools/build_tar.py os4.img os4 os4_meta.tar
+    mkdir -p os4swap/system/bin
+    cp -f ctl/system/bin/init os4swap/system/bin/init
+    mkfs.erofs --tar=f -zlz4hc,level=9 -b4096 os4.img.new os4_meta.tar
+  fi
+
+  ls -lh ctl.img os4.img.new
+  sudo fsck.erofs --extract=/tmp/verify ctl.img >/dev/null 2>&1 || true
+  sudo getfattr -n security.selinux /tmp/verify/system/bin/init 2>&1 || true
+
+  # 上传到本仓库 release（GITHUB_TOKEN 只对本仓库有写权限）
+  REL=$(curl -sL -H "Authorization: token $GITHUB_TOKEN" \
+        https://api.github.com/repos/liushenme1999/sm8250-A17-Kernel/releases/tags/repack \
+        | python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))')
+  echo "release id=$REL"
+  if [ -n "$REL" ]; then
+    for pair in "repack_ctl.img:ctl.img" "repack_os4.img:os4.img.new"; do
+      name=${pair%%:*}; file=${pair##*:}
+      [ -f "$file" ] || continue
+      aid=$(curl -sL -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/liushenme1999/sm8250-A17-Kernel/releases/$REL/assets \
+            | python3 -c "import json,sys;d=json.load(sys.stdin);print(next((a['id'] for a in d if a['name']=='$name'),''))")
+      [ -n "$aid" ] && curl -sL -X DELETE -H "Authorization: token $GITHUB_TOKEN" \
+            https://api.github.com/repos/liushenme1999/sm8250-A17-Kernel/releases/assets/$aid >/dev/null
+      curl -sL -X POST -H "Authorization: token $GITHUB_TOKEN" -H "Content-Type: application/octet-stream" \
+           --data-binary @"$file" \
+           "https://uploads.github.com/repos/liushenme1999/sm8250-A17-Kernel/releases/$REL/assets?name=$name" > /dev/null
+      echo "uploaded $name"
+    done
+  fi
+  echo "================ REPACK DONE ================"
+  exit 0
+fi
 # Idempotent kernel-side preparation before running ymdzq's build.sh.
 # Usage: apply_patches.sh <kernel-dir> <device> <gps_dts_fix>
 #
