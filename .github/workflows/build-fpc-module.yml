@@ -25,10 +25,16 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
           df -h
 
+      - name: Install clang-21 from apt.llvm.org
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc >/dev/null
+          sudo add-apt-repository -y "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main"
+          sudo apt-get update
+          sudo apt-get install -y clang-21 lld-21 llvm-21 libclang-rt-21-dev
+          clang-21 --version | head -2
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential git curl wget bison flex zip bc cpio libssl-dev python-is-python3 ccache clang llvm lld gcc-aarch64-linux-gnu
+          sudo apt-get install -y build-essential git curl wget bison flex zip bc cpio libssl-dev python-is-python3 ccache gcc-aarch64-linux-gnu
 
       - name: Configure with device config
         working-directory: kernel
@@ -36,14 +42,14 @@ jobs:
           cp "$GITHUB_WORKSPACE/builder/configs/elish_c29_defconfig" arch/arm64/configs/elish_fpc_defconfig
           scripts/config --file arch/arm64/configs/elish_fpc_defconfig -e INPUT_FINGERPRINT -m FINGERPRINT_FPC
           grep -E "FINGERPRINT|LOCALVERSION=" arch/arm64/configs/elish_fpc_defconfig
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error" elish_fpc_defconfig
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error" olddefconfig
+          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- elish_fpc_defconfig
+          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- olddefconfig
           grep -E "CONFIG_INPUT_FINGERPRINT|CONFIG_FINGERPRINT_FPC|CONFIG_LOCALVERSION=" out/.config
 
       - name: Build kernel and modules
         working-directory: kernel
         run: |
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error" -j"$(nproc)" Image modules
+          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- -j"$(nproc)" Image modules
           ls -lh out/arch/arm64/boot/Image
           find out -name 'fpc*.ko' -o -name 'goodix*.ko' | head
 
