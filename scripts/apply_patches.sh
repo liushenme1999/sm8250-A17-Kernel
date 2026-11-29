@@ -80,6 +80,21 @@ BUILDER_DIR="$(dirname "$SCRIPT_DIR")"
 KDIR_ABS="$(cd "$KDIR" && pwd)"
 
 cd "$KDIR"
+# ---- 关闭 printk 限流，避免 init 致命错误被丢弃 ----
+if [ -f kernel/printk/printk.c ]; then
+    python3 - <<'PYEOF'
+p = 'kernel/printk/printk.c'
+s = open(p).read()
+old = "int printk_ratelimit(void)\n{\n\treturn __ratelimit(&printk_ratelimit_state);\n}"
+if old in s:
+    s = s.replace(old, "int printk_ratelimit(void)\n{\n\treturn 1; /* ratelimit disabled */\n}")
+    open(p, 'w').write(s)
+    print('[patch] printk ratelimit disabled')
+else:
+    print('[patch] printk_ratelimit pattern not found')
+PYEOF
+fi
+
 # ---- ramoops: 打开 panic 记录区 + 重分 4MB 区域 ----
 if [ -f fs/pstore/ram.c ]; then
     python3 - <<'PYEOF'
