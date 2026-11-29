@@ -1,24 +1,5 @@
 #!/bin/bash
 # ==== CI REPACK 任务（仅 build_mode=capture 执行）====
-# ---- ramoops: 打开 panic 记录区 + 重分 4MB 区域 ----
-if [ -f fs/pstore/ram.c ]; then
-    python3 - <<'PYEOF'
-import io
-p = 'fs/pstore/ram.c'
-s = open(p).read()
-if 'ramoops_data.record_size = size / 4;' not in s:
-    s = s.replace('ramoops_data.console_size = size / 2;',
-                  'ramoops_data.record_size = size / 4;\n\tramoops_data.console_size = size / 2;')
-    s = s.replace('ramoops_data.pmsg_size = size / 2;',
-                  'ramoops_data.pmsg_size = size / 4;')
-    open(p, 'w').write(s)
-    print('[patch] ramoops record zone enabled')
-else:
-    print('[patch] ramoops already patched')
-PYEOF
-    grep -n 'ramoops_data.record_size\|ramoops_data.console_size\|ramoops_data.pmsg_size' fs/pstore/ram.c | head -5
-fi
-
 if [ "${USG_CAPTURE:-}" = "1" ]; then
   set -x
   W=/tmp/repack; sudo rm -rf "$W"; mkdir -p "$W"; cd "$W"
@@ -99,6 +80,25 @@ BUILDER_DIR="$(dirname "$SCRIPT_DIR")"
 KDIR_ABS="$(cd "$KDIR" && pwd)"
 
 cd "$KDIR"
+# ---- ramoops: 打开 panic 记录区 + 重分 4MB 区域 ----
+if [ -f fs/pstore/ram.c ]; then
+    python3 - <<'PYEOF'
+import io
+p = 'fs/pstore/ram.c'
+s = open(p).read()
+if 'ramoops_data.record_size = size / 4;' not in s:
+    s = s.replace('ramoops_data.console_size = size / 2;',
+                  'ramoops_data.record_size = size / 4;\n\tramoops_data.console_size = size / 2;')
+    s = s.replace('ramoops_data.pmsg_size = size / 2;',
+                  'ramoops_data.pmsg_size = size / 4;')
+    open(p, 'w').write(s)
+    print('[patch] ramoops record zone enabled')
+else:
+    print('[patch] ramoops already patched')
+PYEOF
+    grep -n 'ramoops_data.record_size\|ramoops_data.console_size\|ramoops_data.pmsg_size' fs/pstore/ram.c | head -5
+fi
+
 DEF="arch/arm64/configs/${DEVICE}_defconfig"
 if [ ! -f "$DEF" ]; then
     echo "ERROR: no defconfig for device '$DEVICE' at $DEF"
