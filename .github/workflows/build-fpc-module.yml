@@ -36,6 +36,12 @@ jobs:
         run: |
           sudo apt-get install -y build-essential git curl wget bison flex zip bc cpio libssl-dev python-is-python3 ccache gcc-aarch64-linux-gnu
 
+      - name: Patch legacy bpf code for new clang
+        working-directory: kernel
+        run: |
+          sed -i -E 's/u64_to_user_ptr\((attr->[A-Za-z0-9_.]+)\)/((void __user *)(uintptr_t)(\1))/g' kernel/bpf/syscall.c
+          grep -n 'u64_to_user_ptr' kernel/bpf/syscall.c | head
+
       - name: Configure with device config
         working-directory: kernel
         run: |
