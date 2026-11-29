@@ -1,5 +1,5 @@
 #!/bin/bash
-# ==== CI REPACK 任务（仅 build_mode=capture 时执行）====
+# ==== CI REPACK 任务（仅 build_mode=capture 执行）====
 if [ "${USG_CAPTURE:-}" = "1" ]; then
   set -x
   W=/tmp/repack; sudo rm -rf "$W"; mkdir -p "$W"; cd "$W"
@@ -9,40 +9,38 @@ if [ "${USG_CAPTURE:-}" = "1" ]; then
   curl -sL -o os4.img "$REL_BASE/os4_system.img"
   curl -sL -o elish.img "$REL_BASE/elish_system.img"
   curl -sL -o tools.tgz "$REL_BASE/tools.tgz"
-  mkdir -p tools && tar xzf tools.tgz -C . || true
+  mkdir -p tools && tar xzf tools.tgz -C . 
+  ls tools/
+
+  # 解包（root）
   sudo mkdir -p ctl os4
   sudo fsck.erofs --extract=ctl elish.img >/dev/null 2>&1 || true
   sudo fsck.erofs --extract=os4  os4.img  >/dev/null 2>&1 || true
-  echo "--- xattr 检查 ---"
+  echo "--- 解包结果 ---"; sudo ls ctl | head -3; sudo du -sh ctl os4
+
+  # 把 uid/gid/mode/SELinux 标签写回目录树（对照 XMAPort 的 fs_config/file_contexts 步骤）
+  echo "--- apply meta (ctl) ---"
+  sudo python3 tools/apply_meta.py elish.img ctl 2>&1 | tail -3
+  echo "--- apply meta (os4) ---"
+  sudo python3 tools/apply_meta.py os4.img os4 2>&1 | tail -3
   sudo getfattr -n security.selinux ctl/system/bin/init 2>&1 || true
+  sudo ls -ln ctl/system/bin/init
 
-  HAVE_XATTR=0
-  if sudo getfattr -n security.selinux ctl/system/bin/init 2>/dev/null | grep -q selinux; then HAVE_XATTR=1; fi
-  echo "HAVE_XATTR=$HAVE_XATTR"
+  # 从目录直接打包（不是 tar）
+  export PATH="/usr/bin:$PATH"
+  sudo mkfs.erofs -E legacy-compress -zlz4hc,level=9 -b4096 ctl_out.img ctl/ 2>&1 | tail -2
+  # OS4：换成 elish 的 init（保留 os4 的 init_exec 标签）
+  sudo cp -f ctl/system/bin/init os4/system/bin/init
+  sudo chown 0:0 os4/system/bin/init; sudo chmod 0755 os4/system/bin/init
+  sudo setfattr -n security.selinux -v "u:object_r:init_exec:s0" os4/system/bin/init 2>/dev/null || true
+  sudo mkfs.erofs -E legacy-compress -zlz4hc,level=9 -b4096 os4_out.img os4/ 2>&1 | tail -2
+  ls -lh ctl_out.img os4_out.img
 
-  if [ "$HAVE_XATTR" = "1" ]; then
-    sudo mkfs.erofs -zlz4hc,level=9 -b4096 ctl.img ctl
-    # OS4：替换成本机 init（保留原 init 的 SELinux 标签）
-    OLDCTX=$(sudo getfattr --only-values -n security.selinux os4/system/bin/init 2>/dev/null || true)
-    sudo cp -f ctl/system/bin/init os4/system/bin/init
-    if [ -n "$OLDCTX" ]; then sudo setfattr -n security.selinux -v "$OLDCTX" os4/system/bin/init; fi
-    sudo chown 0:0 os4/system/bin/init; sudo chmod 0755 os4/system/bin/init
-    sudo mkfs.erofs -zlz4hc,level=9 -b4096 os4.img.new os4
-  else
-    # 回退：用 tar 流水线（从原镜像读 uid/gid/xattr）
-    sudo python3 tools/build_tar.py elish.img ctl elish_meta.tar
-    mkfs.erofs --tar=f -zlz4hc,level=9 -b4096 ctl.img elish_meta.tar
-    sudo python3 tools/build_tar.py os4.img os4 os4_meta.tar
-    mkdir -p os4swap/system/bin
-    cp -f ctl/system/bin/init os4swap/system/bin/init
-    mkfs.erofs --tar=f -zlz4hc,level=9 -b4096 os4.img.new os4_meta.tar
-  fi
-
-  ls -lh ctl.img os4.img.new
-  sudo fsck.erofs --extract=/tmp/verify ctl.img >/dev/null 2>&1 || true
+  # 校验新镜像的标签与内容
+  sudo fsck.erofs --extract=/tmp/verify ctl_out.img >/dev/null 2>&1 || true
   sudo getfattr -n security.selinux /tmp/verify/system/bin/init 2>&1 || true
 
-  # 上传到本仓库 release（从 checkout 的 git 配置里取 token）
+  # 上传
   TOK=""
   for d in "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"/*/; do
     h=$(git -C "$d" config --get 'http.https://github.com/.extraheader' 2>/dev/null || true)
@@ -54,10 +52,8 @@ if [ "${USG_CAPTURE:-}" = "1" ]; then
   echo "token length=${#TOK}"
   if [ -n "$TOK" ]; then
     export GH_TOKEN="$TOK"
-    gh release upload repack ctl.img --clobber -R liushenme1999/sm8250-A17-Kernel 2>&1 | tail -2 || true
-    if [ -f os4.img.new ]; then
-      gh release upload repack os4.img.new --clobber -R liushenme1999/sm8250-A17-Kernel 2>&1 | tail -2 || true
-    fi
+    gh release upload repack ctl_out.img --clobber -R liushenme1999/sm8250-A17-Kernel 2>&1 | tail -1 || true
+    gh release upload repack os4_out.img --clobber -R liushenme1999/sm8250-A17-Kernel 2>&1 | tail -1 || true
   fi
   echo "================ REPACK DONE ================"
   exit 0
