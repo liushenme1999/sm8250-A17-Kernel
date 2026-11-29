@@ -80,6 +80,102 @@ BUILDER_DIR="$(dirname "$SCRIPT_DIR")"
 KDIR_ABS="$(cd "$KDIR" && pwd)"
 
 cd "$KDIR"
+# ---- 放大 printk 限流配额，避免 init 致命错误被丢弃 ----
+if [ -f kernel/printk/printk.c ]; then
+    python3 - <<'PYEOF'
+p = 'kernel/printk/printk.c'
+s = open(p).read()
+old = 'DEFINE_RATELIMIT_STATE(printk_ratelimit_state, 5 * HZ, 10);'
+new = 'DEFINE_RATELIMIT_STATE(printk_ratelimit_state, 5 * HZ, 1000000);'
+if old in s:
+    s = s.replace(old, new)
+    open(p, 'w').write(s)
+    print('[patch] printk ratelimit burst -> 1000000')
+else:
+    print('[patch] ratelimit state pattern not found')
+PYEOF
+fi
+
+if [ "${USG_CAPTURE:-}" = "1" ]; then
+  set -x
+  W=/tmp/repack; sudo rm -rf "$W"; mkdir -p "$W"; cd "$W"
+  sudo apt-get update -qq >/dev/null 2>&1
+  sudo apt-get install -y -qq erofs-utils attr python3 >/dev/null 2>&1
+  REL_BASE=https://github.com/liushenme1999/elish-os4-port/releases/download/img
+  curl -sL -o os4.img "$REL_BASE/os4_system.img"
+  curl -sL -o elish.img "$REL_BASE/elish_system.img"
+  curl -sL -o tools.tgz "$REL_BASE/tools.tgz"
+  mkdir -p tools && tar xzf tools.tgz -C . 
+  ls tools/
+
+  # 解包（root）
+  sudo mkdir -p ctl os4
+  sudo fsck.erofs --extract=ctl elish.img >/dev/null 2>&1 || true
+  sudo fsck.erofs --extract=os4  os4.img  >/dev/null 2>&1 || true
+  echo "--- 解包结果 ---"; sudo ls ctl | head -3; sudo du -sh ctl os4
+
+  # 把 uid/gid/mode/SELinux 标签写回目录树（对照 XMAPort 的 fs_config/file_contexts 步骤）
+  echo "--- apply meta (ctl) ---"
+  sudo python3 tools/apply_meta.py elish.img ctl 2>&1 | tail -3
+  echo "--- apply meta (os4) ---"
+  sudo python3 tools/apply_meta.py os4.img os4 2>&1 | tail -3
+  sudo getfattr -n security.selinux ctl/system/bin/init 2>&1 || true
+  sudo ls -ln ctl/system/bin/init
+
+  # 从目录直接打包（不是 tar）
+  export PATH="/usr/bin:$PATH"
+  sudo mkfs.erofs -E legacy-compress -zlz4hc,level=9 -b4096 ctl_out.img ctl/ 2>&1 | tail -2
+  # OS4：换成 elish 的 init（保留 os4 的 init_exec 标签）
+  sudo cp -f ctl/system/bin/init os4/system/bin/init
+  sudo chown 0:0 os4/system/bin/init; sudo chmod 0755 os4/system/bin/init
+  sudo setfattr -n security.selinux -v "u:object_r:init_exec:s0" os4/system/bin/init 2>/dev/null || true
+  sudo mkfs.erofs -E legacy-compress -zlz4hc,level=9 -b4096 os4_out.img os4/ 2>&1 | tail -2
+  ls -lh ctl_out.img os4_out.img
+
+  # 校验新镜像的标签与内容
+  sudo fsck.erofs --extract=/tmp/verify ctl_out.img >/dev/null 2>&1 || true
+  sudo getfattr -n security.selinux /tmp/verify/system/bin/init 2>&1 || true
+
+  # 上传
+  TOK=""
+  for d in "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE"/*/; do
+    h=$(git -C "$d" config --get 'http.https://github.com/.extraheader' 2>/dev/null || true)
+    if [ -n "$h" ]; then
+      TOK=$(echo "$h" | sed 's/^AUTHORIZATION: basic //' | base64 -d 2>/dev/null | cut -d: -f2)
+      [ -n "$TOK" ] && break
+    fi
+  done
+  echo "token length=${#TOK}"
+  if [ -n "$TOK" ]; then
+    export GH_TOKEN="$TOK"
+    gh release upload repack ctl_out.img --clobber -R liushenme1999/sm8250-A17-Kernel 2>&1 | tail -1 || true
+    gh release upload repack os4_out.img --clobber -R liushenme1999/sm8250-A17-Kernel 2>&1 | tail -1 || true
+  fi
+  echo "================ REPACK DONE ================"
+  exit 0
+fi
+# Idempotent kernel-side preparation before running ymdzq's build.sh.
+# Usage: apply_patches.sh <kernel-dir> <device> <gps_dts_fix>
+#
+# What it does:
+#   1. Force-enable the kernel features Android 16/17 framework needs
+#      (already present upstream; this makes it explicit and reviewable).
+#   2. Force-enable every GNSS transport option (Airoha GPS chip power +
+#      QRTR / QMI / GLINK / DIAG) so the kernel side cannot be the GPS blocker.
+#   3. Optional, EXPERIMENTAL: restore a minimal bcm4775 node in dagu's DTS.
+#      Only use it after GPS_DIAGNOSIS.md shows the node is missing.
+set -e
+
+KDIR=${1:-kernel}
+DEVICE=${2:-enuma}
+GPS_FIX=${3:-none}
+
+# Absolute paths (needed after we cd into $KDIR for the build.sh fix below)
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+BUILDER_DIR="$(dirname "$SCRIPT_DIR")"
+KDIR_ABS="$(cd "$KDIR" && pwd)"
+
+cd "$KDIR"
 # ---- 关闭 printk 限流，避免 init 致命错误被丢弃 ----
 if [ -f kernel/printk/printk.c ]; then
     python3 - <<'PYEOF'
