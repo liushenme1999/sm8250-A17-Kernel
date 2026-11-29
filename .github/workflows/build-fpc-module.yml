@@ -39,8 +39,12 @@ jobs:
       - name: Patch legacy bpf code for new clang
         working-directory: kernel
         run: |
-          sed -i -E 's/u64_to_user_ptr\((attr->[A-Za-z0-9_.]+)\)/((void __user *)(uintptr_t)(\1))/g' kernel/bpf/syscall.c
-          grep -n 'u64_to_user_ptr' kernel/bpf/syscall.c | head
+          files=$(grep -rl 'u64_to_user_ptr' kernel net 2>/dev/null || true)
+          echo "patching: $files"
+          for f in $files; do
+            sed -i -E 's/u64_to_user_ptr\((attr->[A-Za-z0-9_.]+)\)/((void __user *)(uintptr_t)(\1))/g' "$f"
+          done
+          grep -rn 'u64_to_user_ptr' kernel net 2>/dev/null | head
 
       - name: Configure with device config
         working-directory: kernel
