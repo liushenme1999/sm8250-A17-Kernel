@@ -52,14 +52,14 @@ jobs:
           cp "$GITHUB_WORKSPACE/builder/configs/elish_c29_defconfig" arch/arm64/configs/elish_fpc_defconfig
           scripts/config --file arch/arm64/configs/elish_fpc_defconfig -e INPUT_FINGERPRINT -m FINGERPRINT_FPC
           grep -E "FINGERPRINT|LOCALVERSION=" arch/arm64/configs/elish_fpc_defconfig
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- elish_fpc_defconfig
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- olddefconfig
+          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error" elish_fpc_defconfig
+          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error" olddefconfig
           grep -E "CONFIG_INPUT_FINGERPRINT|CONFIG_FINGERPRINT_FPC|CONFIG_LOCALVERSION=" out/.config
 
       - name: Build kernel and modules
         working-directory: kernel
         run: |
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- -j"$(nproc)" Image modules
+          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error" -j"$(nproc)" Image modules
           ls -lh out/arch/arm64/boot/Image
           find out -name 'fpc*.ko' -o -name 'goodix*.ko' | head
 
