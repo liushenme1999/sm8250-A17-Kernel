@@ -48,6 +48,19 @@ jobs:
             sed -i -E 's/u64_to_user_ptr\((attr->[A-Za-z0-9_.]+)\)/((void __user *)(uintptr_t)(\1))/g' "$f"
           done
           grep -rn 'u64_to_user_ptr' kernel net 2>/dev/null | head
+          # 诊断补丁：probe 直接返回失败，跳过所有硬件初始化
+          python3 - <<'PYEOF'
+p = 'drivers/input/fingerprint/fpc/fpc1020_tee.c'
+s = open(p).read()
+old = 'static int fpc1020_probe(struct platform_device *pdev)\n{\n'
+new = 'static int fpc1020_probe(struct platform_device *pdev)\n{\n\treturn -ENODEV; /* diag: skip hw init */\n'
+if old in s and 'diag: skip hw init' not in s:
+    s = s.replace(old, new, 1)
+    open(p, 'w').write(s)
+    print('[patch] fpc probe stubbed')
+else:
+    print('[patch] fpc probe pattern not found')
+PYEOF
           # 让源码树保持干净，避免 setlocalversion 给 vermagic 加 '+'
           git config user.email ci@local
           git config user.name ci
