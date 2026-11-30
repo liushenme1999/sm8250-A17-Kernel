@@ -48,6 +48,9 @@ jobs:
           for f in $files; do
             sed -i -E 's/u64_to_user_ptr\((attr->[A-Za-z0-9_.]+)\)/((void __user *)(uintptr_t)(\1))/g' "$f"
           done
+          sed -i 's|mi_drm_register_client(&fpc1020->fb_notifier);|/* diag: skip drm client */|' drivers/input/fingerprint/fpc/fpc1020_tee.c
+          sed -i 's|if (msm_gpio_mpm_wake_set(121, true))|if (0 \&\& msm_gpio_mpm_wake_set(121, true))|' drivers/input/fingerprint/fpc/fpc1020_tee.c
+          grep -n 'diag: skip drm\|msm_gpio_mpm_wake_set' drivers/input/fingerprint/fpc/fpc1020_tee.c | head -3
           git config user.email ci@local
           git config user.name ci
           git add -A
