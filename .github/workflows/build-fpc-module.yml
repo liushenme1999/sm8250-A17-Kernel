@@ -2,6 +2,9 @@ name: Build FPC Fingerprint Module (C29)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04
