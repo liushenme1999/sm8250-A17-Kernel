@@ -48,6 +48,12 @@ jobs:
             sed -i -E 's/u64_to_user_ptr\((attr->[A-Za-z0-9_.]+)\)/((void __user *)(uintptr_t)(\1))/g' "$f"
           done
           grep -rn 'u64_to_user_ptr' kernel net 2>/dev/null | head
+          # 让源码树保持干净，避免 setlocalversion 给 vermagic 加 '+'
+          git config user.email ci@local
+          git config user.name ci
+          git add -A
+          git commit -m "ci: legacy clang fixes" || true
+          git status --porcelain | head
 
       - name: Configure with device config
         working-directory: kernel
