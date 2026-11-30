@@ -35,11 +35,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-21 lld-21 llvm-21 libclang-rt-21-dev
           clang-21 --version | head -2
+
       - name: Install build dependencies
         run: |
           sudo apt-get install -y build-essential git curl wget bison flex zip bc cpio libssl-dev python-is-python3 ccache gcc-aarch64-linux-gnu
 
-      - name: Patch legacy bpf code for new clang
+      - name: Patch legacy code for clang 21
         working-directory: kernel
         run: |
           files=$(grep -rl 'u64_to_user_ptr' kernel net 2>/dev/null || true)
@@ -47,25 +48,11 @@ jobs:
           for f in $files; do
             sed -i -E 's/u64_to_user_ptr\((attr->[A-Za-z0-9_.]+)\)/((void __user *)(uintptr_t)(\1))/g' "$f"
           done
-          grep -rn 'u64_to_user_ptr' kernel net 2>/dev/null | head
-          # 诊断补丁：probe 直接返回失败，跳过所有硬件初始化
-          python3 - <<'PYEOF'
-p = 'drivers/input/fingerprint/fpc/fpc1020_tee.c'
-s = open(p).read()
-old = 'static int fpc1020_probe(struct platform_device *pdev)\n{\n'
-new = 'static int fpc1020_probe(struct platform_device *pdev)\n{\n\treturn -ENODEV; /* diag: skip hw init */\n'
-if old in s and 'diag: skip hw init' not in s:
-    s = s.replace(old, new, 1)
-    open(p, 'w').write(s)
-    print('[patch] fpc probe stubbed')
-else:
-    print('[patch] fpc probe pattern not found')
-PYEOF
-          # 让源码树保持干净，避免 setlocalversion 给 vermagic 加 '+'
+          python3 -c "p='drivers/input/fingerprint/fpc/fpc1020_tee.c';s=open(p).read();old='static int fpc1020_probe(struct platform_device *pdev)\n{\n';new=old+'\treturn -ENODEV;\n';s=(s.replace(old,new,1) if 'skip hw init' not in s else s);open(p,'w').write(s);print('[patch] fpc probe stubbed')"
           git config user.email ci@local
           git config user.name ci
           git add -A
-          git commit -m "ci: legacy clang fixes" || true
+          git commit -m "ci: legacy fixes + diag probe" || true
           git status --porcelain | head
 
       - name: Configure with device config
@@ -74,16 +61,16 @@ PYEOF
           cp "$GITHUB_WORKSPACE/builder/configs/elish_c29_defconfig" arch/arm64/configs/elish_fpc_defconfig
           scripts/config --file arch/arm64/configs/elish_fpc_defconfig -e INPUT_FINGERPRINT -m FINGERPRINT_FPC
           grep -E "FINGERPRINT|LOCALVERSION=" arch/arm64/configs/elish_fpc_defconfig
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error" elish_fpc_defconfig
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error" olddefconfig
+          make ARCH=arm64 O=out CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error" elish_fpc_defconfig
+          make ARCH=arm64 O=out CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error" olddefconfig
           grep -E "CONFIG_INPUT_FINGERPRINT|CONFIG_FINGERPRINT_FPC|CONFIG_LOCALVERSION=" out/.config
 
       - name: Build kernel and modules
         working-directory: kernel
         run: |
-          make ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- KCFLAGS="-Wno-error" -j"$(nproc)" Image modules
+          make ARCH=arm64 O=out CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error" -j"$(nproc)" Image modules
           ls -lh out/arch/arm64/boot/Image
-          find out -name 'fpc*.ko' -o -name 'goodix*.ko' | head
+          find out -name 'fpc*.ko' | head
 
       - name: Collect artifacts
         run: |
@@ -91,16 +78,12 @@ PYEOF
           cp kernel/out/arch/arm64/boot/Image artifacts/Image
           cp kernel/out/Module.symvers artifacts/ 2>/dev/null || true
           find kernel/out -name 'fpc1020_tee.ko' -exec cp {} artifacts/ \;
-          find kernel/out -name 'fpc1540.ko' -exec cp {} artifacts/ \;
           ls -lh artifacts/
           strings artifacts/fpc1020_tee.ko 2>/dev/null | grep vermagic || true
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fpc-${{ github.run_id }}
-          name: FPC module for C29 kernel / run ${{ github.run_id }}
-          body: |
-            Built from `HuberyBrook/kernel_xiaomi_sm8250_mod@android14-lineage22-mod`
-            with the exact device config (`configs/elish_c29_defconfig`) + `CONFIG_FINGERPRINT_FPC=m`.
+          tag_name: fpc-diag-${{ github.run_id }}
+          name: FPC module (diag probe) / run ${{ github.run_id }}
           files: artifacts/*
