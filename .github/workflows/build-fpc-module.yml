@@ -48,7 +48,6 @@ jobs:
           for f in $files; do
             sed -i -E 's/u64_to_user_ptr\((attr->[A-Za-z0-9_.]+)\)/((void __user *)(uintptr_t)(\1))/g' "$f"
           done
-          python3 -c "p='drivers/input/fingerprint/fpc/fpc1020_tee.c';s=open(p).read();old='static int fpc1020_probe(struct platform_device *pdev)\n{\n';new=old+'\treturn -ENODEV;\n';s=(s.replace(old,new,1) if 'skip hw init' not in s else s);open(p,'w').write(s);print('[patch] fpc probe stubbed')"
           git config user.email ci@local
           git config user.name ci
           git add -A
@@ -59,7 +58,7 @@ jobs:
         working-directory: kernel
         run: |
           cp "$GITHUB_WORKSPACE/builder/configs/elish_c29_defconfig" arch/arm64/configs/elish_fpc_defconfig
-          scripts/config --file arch/arm64/configs/elish_fpc_defconfig -e INPUT_FINGERPRINT -m FINGERPRINT_FPC
+          scripts/config --file arch/arm64/configs/elish_fpc_defconfig -e INPUT_FINGERPRINT -e FINGERPRINT_FPC
           grep -E "FINGERPRINT|LOCALVERSION=" arch/arm64/configs/elish_fpc_defconfig
           make ARCH=arm64 O=out CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error" elish_fpc_defconfig
           make ARCH=arm64 O=out CC=clang-21 LD=ld.lld-21 AR=llvm-ar-21 NM=llvm-nm-21 OBJCOPY=llvm-objcopy-21 OBJDUMP=llvm-objdump-21 STRIP=llvm-strip-21 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- KCFLAGS="-Wno-error" olddefconfig
@@ -84,6 +83,6 @@ jobs:
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fpc-diag-${{ github.run_id }}
-          name: FPC module (diag probe) / run ${{ github.run_id }}
+          tag_name: fpc-builtin-${{ github.run_id }}
+          name: FPC built-in kernel / run ${{ github.run_id }}
           files: artifacts/*
