@@ -195,7 +195,6 @@ want = {
     #     merely not selected. Enabling it is orthogonal to MACH_XIAOMI_DAGU,
     #     so the ROM keeps booting while the 67W path comes alive.
     'CONFIG_CHARGER_LN8000': 'y',
-    'CONFIG_CHARGER_LN8000_MUNCH': 'y',
     # --- boot-required options (verified by byte-comparing our CI kernel with
     #     the author's working v16: 643 config differences, of which these are
     #     the ones that stop /data from mounting):
