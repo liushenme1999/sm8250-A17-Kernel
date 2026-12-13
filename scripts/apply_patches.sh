@@ -347,10 +347,22 @@ if os.path.exists(good):
         base = f.read().splitlines()
     # keep only CONFIG_* lines; drop the "# Automatically generated" header
     base = [l for l in base if l.startswith('CONFIG_') or l.startswith('# CONFIG_')]
-    forced = dict((l.split('=', 1)[0], l) for l in base if l.startswith('CONFIG_') and '=' in l)
+    # Keep BOTH forms: "CONFIG_X=y" and "# CONFIG_X is not set". Dropping the
+    # negative form silently loses ~3500 options and the resulting config is
+    # incomplete (kconfig then re-derives defaults we did not ask for).
+    forced = {}
+    for line in base:
+        line = line.rstrip()
+        if line.startswith('CONFIG_') and '=' in line:
+            forced[line.split('=', 1)[0]] = line
+        elif line.startswith('# CONFIG_') and line.endswith(' is not set'):
+            forced[line[2:-len(' is not set')].strip()] = line
     # apply the requested overrides on top of the known-good base
     for k2, v2 in want.items():
-        forced[k2] = '%s=%s' % (k2, v2)
+        if v2 == 'n':
+            forced[k2] = '# %s is not set' % k2
+        else:
+            forced[k2] = '%s=%s' % (k2, v2)
     out = sorted(forced.values())
     print('[patch] using known-good base config (%d options) + %d overrides' % (len(base), len(want)))
 
