@@ -110,6 +110,8 @@ jobs:
           # (kprobes hooks, GitHub mirror). Kernel feature patches above are untouched.
           USG_ROOT_NOVA: ${{ inputs.ksu == 'nova' && '1' || '' }}
         run: |
+          export BUILDER_DIR="$GITHUB_WORKSPACE/builder"
+          export KNOWN_GOOD_CONFIG="$GITHUB_WORKSPACE/builder/configs/known_good_elish.config"
           bash builder/scripts/apply_patches.sh kernel "${{ inputs.device }}" "${{ inputs.gps_dts_fix }}"
 
       - name: Build kernel

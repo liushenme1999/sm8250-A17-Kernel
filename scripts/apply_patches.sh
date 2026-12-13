@@ -339,9 +339,24 @@ for k, v in want.items():
 # defconfig. The fragment is the exact IKCONFIG extracted from the v16 kernel
 # that the device runs today, so the result is byte-comparable to a known
 # booting build -- only the charge-pump driver is additionally enabled.
-good = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                    '..', 'configs', 'known_good_elish.config')
-if os.path.exists(good):
+# NOTE: this code runs via `python3 - <<'PY'`, so __file__ is '<stdin>' and
+# deriving the builder path from it silently points at the wrong directory.
+# The workflow checks the builder repo out at $GITHUB_WORKSPACE/builder, and
+# apply_patches.sh is invoked as `bash builder/scripts/apply_patches.sh kernel`,
+# so resolve relative to the cwd (the kernel tree) going back two levels.
+# The workflow checks the builder repo out at ./builder and the kernel at
+# ./kernel, then runs `bash builder/scripts/apply_patches.sh kernel ...` from
+# the workspace root. So the stable handle is $PWD/builder, not __file__.
+_builder = os.environ.get('BUILDER_DIR', '')
+_candidates = [
+    os.environ.get('KNOWN_GOOD_CONFIG', ''),
+    os.path.join(_builder, 'configs', 'known_good_elish.config') if _builder else '',
+    os.path.join(os.getcwd(), 'builder', 'configs', 'known_good_elish.config'),
+    os.path.join(os.getcwd(), '..', 'builder', 'configs', 'known_good_elish.config'),
+]
+good = next((c for c in _candidates if c and os.path.exists(c)), '')
+print('[patch] known-good config lookup: %s' % (good or 'NOT FOUND (tried %d paths)' % len(_candidates)))
+if good:
     with open(good, encoding='utf-8') as f:
         base = f.read().splitlines()
     # keep only CONFIG_* lines; drop the "# Automatically generated" header
