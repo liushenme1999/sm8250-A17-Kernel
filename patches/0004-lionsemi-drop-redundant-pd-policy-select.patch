@@ -1,0 +1,26 @@
+From: Elish OS4 kernel work <kj.liu04@zuche.com>
+Subject: [PATCH] power: supply: lionsemi: drop the redundant PD_POLICY_MANAGER select
+
+CHARGER_LN8000 has `select PD_POLICY_MANAGER`, which pulls in the generic
+cp_qc30.c. On a dagu-configured kernel PD_POLICY_MANAGER_DAGU already pulls in
+cp_qc30_dagu.c, and both translation units define the same three globals
+(cp_statemachine, pm_state_str, log_count), so the link dies with:
+
+  multiple definition of `cp_statemachine'
+    cp_qc30_dagu.o vs cp_qc30.o
+
+ln8000_charger.c never uses anything from cp_qc30.c -- it only includes
+cp_qc30.h for struct/type definitions, and that header declares no extern
+data. Dropping the select lets the ln8000 charge pump driver coexist with the
+dagu machine configuration this ROM requires in order to boot at all.
+
+--- a/drivers/power/supply/lionsemi/Kconfig
++++ b/drivers/power/supply/lionsemi/Kconfig
+@@ -3,7 +3,6 @@
+ config CHARGER_LN8000
+ 	tristate "LionSemi LN8000 Battery Charger"
+ 	depends on I2C
+-	select PD_POLICY_MANAGER
+ 	select REGMAP_I2C
+ 	help
+ 	  Say Y to enable support for the LN8000 charger

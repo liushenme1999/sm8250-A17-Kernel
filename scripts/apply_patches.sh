@@ -425,6 +425,41 @@ fi
 # subsysN/restart_level) were verified read-only / ineffective, so a build-time
 # patch is required.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# ln8000 charge pump vs the dagu machine config
+# ---------------------------------------------------------------------------
+# The board's charge pump is a LIONSEMI ln8000 (i2c-6 @0x5b master / 0x51
+# slave, confirmed with i2cdetect). The driver exists in this tree but is
+# never selected, which is why the 67W path stays at 5V/2A.
+#
+# Enabling it is not simply a config flip: CHARGER_LN8000 does
+# `select PD_POLICY_MANAGER`, which pulls in the generic cp_qc30.c, while the
+# dagu machine config already pulls in cp_qc30_dagu.c. Both files define
+# cp_statemachine / pm_state_str / log_count, so the link fails with
+# "multiple definition of `cp_statemachine'".
+#
+# ln8000_charger.c only includes cp_qc30.h for struct definitions and uses no
+# symbol from cp_qc30.c, so the select is redundant. Dropping it via a Kconfig
+# patch lets both coexist.
+LN8000_PATCH="$BUILDER_DIR/patches/0004-lionsemi-drop-redundant-pd-policy-select.patch"
+if [ -f "$LN8000_PATCH" ]; then
+    if git apply --check "$LN8000_PATCH" 2>/dev/null; then
+        git apply "$LN8000_PATCH" && echo "[patch] applied $LN8000_PATCH"
+    elif patch -p1 --fuzz=3 < "$LN8000_PATCH" 2>/dev/null; then
+        echo "[patch] applied $LN8000_PATCH via patch -p1"
+    else
+        echo "[WARN] $LN8000_PATCH NOT applied - ln8000 will link-fail if enabled"
+    fi
+    # 落地校验：确保 select 真的被删掉了
+    if grep -q 'select PD_POLICY_MANAGER$' drivers/power/supply/lionsemi/Kconfig 2>/dev/null; then
+        echo "[WARN] lionsemi/Kconfig still selects PD_POLICY_MANAGER"
+    else
+        echo "[patch] verified: lionsemi CHARGER_LN8000 no longer selects PD_POLICY_MANAGER"
+    fi
+else
+    echo "[WARN] $LN8000_PATCH missing - cannot enable ln8000 safely"
+fi
+
 SSR_PATCH="$BUILDER_DIR/patches/0001-soc-qcom-subsystem_restart-decouple-esoc0.patch"
 # USG_KEEP_0001=1 lets a CLEAN-based build keep the proven GNSS/WiFi fix
 # (spifix1). Without it the SDX55M errfatal drags wlan down and GPS degrades.
