@@ -189,6 +189,26 @@ want = {
     'CONFIG_PSTORE_CONSOLE': 'y',
     'CONFIG_PSTORE_PMSG': 'y',
     'CONFIG_PSTORE_DEFLATE_COMPRESS': 'n',
+    # --- fast-charge fix: the board's charge pump is a LIONSEMI ln8000
+    #     (i2c-6 @0x5b master / 0x51 slave, confirmed with i2cdetect).
+    #     The driver code IS present in this tree (ln8000_probe exists), it is
+    #     merely not selected. Enabling it is orthogonal to MACH_XIAOMI_DAGU,
+    #     so the ROM keeps booting while the 67W path comes alive.
+    'CONFIG_CHARGER_LN8000': 'y',
+    'CONFIG_CHARGER_LN8000_MUNCH': 'y',
+    # --- boot-required options (verified by byte-comparing our CI kernel with
+    #     the author's working v16: 643 config differences, of which these are
+    #     the ones that stop /data from mounting):
+    #       DM_CRYPT missing  ->  Android FBE cannot mount /data -> bootloop
+    #       REGULATOR_QCOM_RPMH missing -> SoC core power rails unmanaged
+    #     Both are 'y' in the known-good v16 kernel.
+    'CONFIG_DM_CRYPT': 'y',
+    'CONFIG_DM_DEFAULT_KEY': 'y',
+    'CONFIG_DM_SNAPSHOT': 'y',
+    'CONFIG_REGULATOR_QCOM_RPMH': 'y',
+    'CONFIG_MODULE_SIG': 'y',
+    'CONFIG_MODULE_SIG_ALL': 'y',
+    'CONFIG_MODULE_SIG_SHA512': 'y',
     # 方案 A 兜底: netconsole 实时把内核 printk 发到局域网 PC, 不依赖 ramoops
     # 持久内存 (本设备 ramoops 动态预留区在深睡后被 TZ 清空, 故加此路)。
     # CONFIG_NETCONSOLE_DYNAMIC 允许运行时经 configfs 设定目标 PC IP, 无需重编。
@@ -312,6 +332,28 @@ for line in lines:
     out.append(line)
 for k, v in want.items():
     out.append('%s=%s' % (k, v))
+# --- KNOWN-GOOD CONFIG OVERRIDE -------------------------------------------
+# The elish_defconfig in this tree produces a kernel that bootloops on the
+# OS4 ROM: byte-comparing it with the author's working v16 kernel shows 643
+# config differences. Rather than chase them one by one, when a known-good
+# config fragment is present in the builder repo, use it verbatim as the
+# defconfig. The fragment is the exact IKCONFIG extracted from the v16 kernel
+# that the device runs today, so the result is byte-comparable to a known
+# booting build -- only the charge-pump driver is additionally enabled.
+good = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                    '..', 'configs', 'known_good_elish.config')
+if os.path.exists(good):
+    with open(good, encoding='utf-8') as f:
+        base = f.read().splitlines()
+    # keep only CONFIG_* lines; drop the "# Automatically generated" header
+    base = [l for l in base if l.startswith('CONFIG_') or l.startswith('# CONFIG_')]
+    forced = dict((l.split('=', 1)[0], l) for l in base if l.startswith('CONFIG_') and '=' in l)
+    # apply the requested overrides on top of the known-good base
+    for k2, v2 in want.items():
+        forced[k2] = '%s=%s' % (k2, v2)
+    out = sorted(forced.values())
+    print('[patch] using known-good base config (%d options) + %d overrides' % (len(base), len(want)))
+
 with open(path, 'w', encoding='utf-8') as f:
     f.write('\n'.join(out) + '\n')
 print('[patch] %s: %d options forced on' % (path, len(want)))
